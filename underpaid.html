@@ -33,7 +33,7 @@
 {"@type":"Question","name":"How do I know which award covers me?","acceptedAnswer":{"@type":"Answer","text":"Your award depends on your employer's industry and the work you do. Search for your job or industry in the checker. If you are unsure, the Fair Work Ombudsman's Find my award tool at services.fairwork.gov.au/find-my-award walks you through it. Some workers are covered by an enterprise agreement instead of an award."}},
 {"@type":"Question","name":"What are penalty rates?","acceptedAnswer":{"@type":"Answer","text":"Penalty rates are higher hourly rates an award sets for work at certain times, such as weekends, public holidays, late nights and early mornings. Each award sets its own rates and times, so a Sunday rate in fast food is different from a Sunday rate in retail or hospitality."}},
 {"@type":"Question","name":"What is casual loading?","acceptedAnswer":{"@type":"Answer","text":"Casual employees don't get paid leave, so most awards pay them a loading on top of the base hourly rate, usually 25%. The casual rates in this checker already include the loading set by your award."}},
-{"@type":"Question","name":"Is this checker's result legal advice?","acceptedAnswer":{"@type":"Answer","text":"No. It is an estimate based on the minimum rates in the Fair Work Commission's Modern Awards Pay Database. It does not cover enterprise agreements, allowances, overtime rules that depend on your roster, or individual arrangements. For a dispute, contact the Fair Work Ombudsman."}},
+{"@type":"Question","name":"Is this checker's result legal advice?","acceptedAnswer":{"@type":"Answer","text":"No. It is an estimate based on the minimum rates in the Fair Work Commission's Modern Awards Pay Database. It includes award allowances only where you add them, and does not cover enterprise agreements, overtime rules that depend on your roster, or individual arrangements. For a dispute, contact the Fair Work Ombudsman."}},
 {"@type":"Question","name":"What should I do if I think I'm underpaid?","acceptedAnswer":{"@type":"Answer","text":"Check your payslips and timesheets, then raise it with your employer in writing and ask them to explain the rate. If it isn't fixed, the Fair Work Ombudsman can help for free. Generally you can recover unpaid wages from up to six years ago."}}
 ]}
 ]}
@@ -136,6 +136,38 @@
 .split{display:grid;grid-template-columns:140px minmax(0,1fr);gap:12px;align-items:end;border-top:1px dashed var(--rule-2);padding-top:12px}
 .custom{display:grid;grid-template-columns:200px;gap:8px}
 .adds{display:flex;flex-wrap:wrap;gap:12px}
+.bkf{max-width:320px}
+.al{display:flex;flex-direction:column;gap:18px}
+.al-qs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.al-q{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--rule-2);background:var(--ink-2);padding:14px 16px;cursor:pointer;font-size:15px;line-height:1.4;color:var(--ivory-2);min-height:48px;box-sizing:border-box}
+.al-q:hover{border-color:var(--brass-3)}
+.al-q input{appearance:none;flex-shrink:0;width:20px;height:20px;margin:0;border:1px solid var(--ivory-3);background:transparent;cursor:pointer;position:relative}
+.al-q input:checked{background:var(--brass);border-color:var(--brass)}
+.al-q input:checked::after{content:"";position:absolute;left:6px;top:2px;width:5px;height:10px;border:solid var(--ink);border-width:0 2px 2px 0;transform:rotate(45deg)}
+.al-q input:focus-visible{outline:2px solid var(--brass-2);outline-offset:2px}
+.al-q:has(input:checked){border-color:var(--brass-3);color:var(--ivory)}
+.al-list{display:flex;flex-direction:column;gap:12px}
+.al-row{display:grid;grid-template-columns:minmax(0,1fr) 110px 130px 110px 46px;gap:12px;align-items:end;border:1px solid var(--rule-2);background:var(--ink-2);padding:16px}
+.al-name{display:flex;flex-direction:column;gap:6px;align-self:start;min-width:0}
+.al-name b{font-size:16px;font-weight:600;line-height:1.35;color:var(--ivory)}
+.al-name small{font-size:13px;color:var(--ivory-3);line-height:1.45}
+.al-name .al-cond{font-size:12px}
+.al-var{display:flex;flex-direction:column;gap:6px;margin-top:4px;max-width:520px}
+.al-var span{font-size:12px;font-weight:600;color:var(--ivory-2)}
+.al-var .sel{min-height:42px;padding:9px 36px 9px 12px;font-size:14px}
+.al-tags{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center}
+.al-tags i{font-style:normal;font-size:11px;font-weight:700;padding:3px 7px;border:1px solid var(--rule-2);color:var(--ivory-2)}
+.al-tags i:first-child{color:var(--brass-2);border-color:var(--brass-3)}
+.al-tags em{font-style:normal;font-size:12px;color:var(--ivory-3)}
+.al-row .in{min-height:46px;padding:11px 12px;font-size:15px}
+.al-row .money .in{padding-left:26px}.al-row .money::before{left:12px;font-size:15px}
+.al-row .f>label{font-size:12px}
+.al-amt{display:flex;flex-direction:column;align-items:flex-end;justify-content:center;min-height:46px;gap:2px}
+.al-amt span{font-size:20px;color:var(--ivory)}
+.al-amt small{font-size:11px;color:var(--ivory-3);text-align:right}
+.al-lead{border-left:2px solid var(--brass);padding-left:12px}
+.tbl tr.sub td{font-weight:600;color:var(--paper-2);border-bottom:1px solid var(--paper-ink)}
+.tbl tr.grp td{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--paper-2);padding-top:22px}
 
 .stmt{background:var(--paper);color:var(--paper-ink);margin:clamp(28px,4vw,48px) 0;box-shadow:0 30px 80px -40px rgba(0,0,0,.8)}
 .stmt-in{padding:clamp(22px,4vw,52px)}
@@ -199,6 +231,11 @@
   .grid2{grid-template-columns:minmax(0,1fr)}
   .split{grid-template-columns:minmax(0,1fr)}
   .custom{grid-template-columns:minmax(0,1fr)}
+  .bkf{max-width:none}
+  .al-qs{grid-template-columns:minmax(0,1fr)}
+  .al-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;grid-template-areas:"n n x" "q r a";padding:14px}
+  .al-name{grid-area:n}.al-qf{grid-area:q}.al-rf{grid-area:r}.al-amt{grid-area:a;min-width:84px}.al-row>.x,.al-row>span:last-child{grid-area:x;align-self:start}
+  .tbl td.al-td{white-space:normal!important}
   .tbl{min-width:0;font-size:13px}
   .tbl th:nth-child(4),.tbl td:nth-child(4){display:none}
   .tbl td:nth-child(3) small{display:none}
@@ -293,10 +330,15 @@
       </div>
 
       <div class="step">
-        <div class="step-h"><span class="step-n fig">Step 4</span><h2>Your payslip</h2><p>Use the gross amount for these shifts, before tax and super.</p></div>
+        <div class="step-h"><span class="step-n fig">Step 4</span><h2>Allowances</h2><p>Extra amounts your award pays, such as broken shift, laundry, uniform, car and first aid. Rates from your award are filled in. You can change them.</p></div>
+        <div class="step-b al" id="alw"><p class="hint">Choose your award first.</p></div>
+      </div>
+
+      <div class="step">
+        <div class="step-h"><span class="step-n fig">Step 5</span><h2>Your payslip</h2><p>Use the gross amount for these shifts, before tax and super.</p></div>
         <div class="step-b">
           <div class="f"><label for="paid">What you were paid for these shifts</label><div class="money big"><input class="in big fig" id="paid" inputmode="decimal" placeholder="0.00" autocomplete="off"></div></div>
-          <p class="hint">Exclude allowances, reimbursements and super. If your payslip covers more shifts than you entered here, add the missing shifts first.</p>
+          <p class="hint">Include any allowances on your payslip if you added them in step 4. Leave out super. If your payslip covers more shifts than you entered here, add the missing shifts first.</p>
         </div>
       </div>
     </div>
@@ -306,7 +348,7 @@
         <div class="stmt-head"><span class="t">Pay check statement</span><span class="who" id="who">Choose your award to start.</span></div>
         <div id="stmtBody"><p class="stmt-empty">Your result appears here once you've picked an award and added a shift.</p></div>
         <div class="stmt-act"><button type="button" class="dark" id="copy">Copy result</button><button type="button" class="lite" id="pdf">Download PDF summary</button></div>
-        <p class="stmt-note">This is an estimate of award minimums only. It doesn't cover enterprise agreements, allowances or every award rule. For a dispute, check with the Fair Work Ombudsman at <a href="https://fairwork.gov.au/workplace-problems/common-workplace-problems/my-pay-doesnt-seem-right" target="_blank" rel="noopener">fairwork.gov.au</a>. <span id="srcLine">Rates from the Fair Work Commission Modern Awards Pay Database, effective 1 July 2026.</span></p>
+        <p class="stmt-note">This is an estimate of award minimums only. It doesn't cover enterprise agreements or every award rule, and includes only the allowances you added. For a dispute, check with the Fair Work Ombudsman at <a href="https://fairwork.gov.au/workplace-problems/common-workplace-problems/my-pay-doesnt-seem-right" target="_blank" rel="noopener">fairwork.gov.au</a>. <span id="srcLine">Rates from the Fair Work Commission Modern Awards Pay Database, effective 1 July 2026.</span></p>
       </div>
     </section>
   </section>
@@ -342,7 +384,7 @@
       <details><summary>How do I know which award covers me?</summary><p>Your award depends on your employer's industry and the work you do. Search for your job or industry in the checker. If you're unsure, the Fair Work Ombudsman's <a href="https://services.fairwork.gov.au/find-my-award" target="_blank" rel="noopener">Find my award</a> tool walks you through it. Some workers are covered by an enterprise agreement instead of an award.</p></details>
       <details><summary>What are penalty rates?</summary><p>Penalty rates are higher hourly rates an award sets for work at certain times, such as weekends, public holidays, late nights and early mornings. Each award sets its own rates and times, so a Sunday rate in fast food is different from a Sunday rate in retail or hospitality.</p></details>
       <details><summary>What is casual loading?</summary><p>Casual employees don't get paid leave, so most awards pay them a loading on top of the base hourly rate, usually 25%. The casual rates in this checker already include the loading set by your award.</p></details>
-      <details><summary>Is this checker's result legal advice?</summary><p>No. It's an estimate based on the minimum rates in the Fair Work Commission's Modern Awards Pay Database. It doesn't cover enterprise agreements, allowances, overtime rules that depend on your roster, or individual arrangements. For a dispute, contact the Fair Work Ombudsman.</p></details>
+      <details><summary>Is this checker's result legal advice?</summary><p>No. It's an estimate based on the minimum rates in the Fair Work Commission's Modern Awards Pay Database. It includes award allowances only where you add them, and doesn't cover enterprise agreements, overtime rules that depend on your roster, or individual arrangements. For a dispute, contact the Fair Work Ombudsman.</p></details>
       <details><summary>What should I do if I think I'm underpaid?</summary><p>Check your payslips and timesheets, then raise it with your employer in writing and ask them to explain the rate. If it isn't fixed, the Fair Work Ombudsman can help for free. Generally you can recover unpaid wages from up to six years ago.</p></details>
     </div>
   </section>

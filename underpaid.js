@@ -20,7 +20,8 @@
   var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
-  var S = { idx: null, meta: null, doc: null, emp: 'casual', cat: 'adult', cls: null, shifts: [], seq: 0 };
+  var S = { idx: null, meta: null, doc: null, emp: 'casual', cat: 'adult', cls: null, shifts: [], seq: 0, ald: [], al: newAl() };
+  function newAl() { return { on: {}, pick: {}, add: [], ov: {}, seq: 0, sig: '' }; }
   var cache = {};
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
@@ -49,6 +50,9 @@
       $('srcLine').textContent = 'Rates from the Fair Work Commission Modern Awards Pay Database, effective ' + eff + '.';
       search('');
     });
+  }
+  function loadAllow(code) {
+    return fetch('/data/allowances/' + code + '.json').then(function (r) { return r.ok ? r.json() : { items: [] }; }).then(function (j) { return j.items || []; }, function () { return []; });
   }
   function loadAward(code) {
     if (cache[code]) return Promise.resolve(cache[code]);
@@ -85,8 +89,8 @@
     var a = S.idx.find(function (x) { return x.c === code; }); if (!a) return;
     $('pickedName').textContent = tidyName(a.n); $('pickedCode').textContent = a.c;
     $('picked').hidden = false; $('awardPick').hidden = true;
-    loadAward(code).then(function (doc) {
-      S.doc = doc; S.cls = null;
+    Promise.all([loadAward(code), loadAllow(code)]).then(function (res) {
+      var doc = res[0]; S.doc = doc; S.cls = null; S.ald = res[1]; S.al = newAl();
       var cats = categories();
       if (cats.indexOf(S.cat) < 0) S.cat = cats[0] || 'adult';
       renderYou(); if (!S.shifts.length) addShift(); else S.shifts.forEach(function (s) { s.manual = false; }); renderShifts();
@@ -234,7 +238,7 @@
   function shortRange(s) { var d = pd(s); return d.getDate() + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear(); }
 
   /* ---------- Shifts ---------- */
-  function newShift(date) { return { id: ++S.seq, date: date, start: '09:00', end: '17:00', brk: '30', pen: null, manual: false, split: false, at: '18:00', pen2: null, custom: '', custom2: '' }; }
+  function newShift(date) { return { id: ++S.seq, date: date, start: '09:00', end: '17:00', brk: '30', pen: null, manual: false, split: false, at: '18:00', pen2: null, custom: '', custom2: '', bk: null }; }
   function addShift() { S.shifts.push(newShift(iso(new Date()))); renderShifts(); }
   function addNext() {
     var last = S.shifts[S.shifts.length - 1]; var s = newShift(iso(new Date()));
@@ -276,6 +280,7 @@
         (s.pen === 'custom' ? '<div class="custom f"><label for="c' + s.id + '">Hourly rate from your award</label><div class="money"><input class="in" inputmode="decimal" id="c' + s.id + '" data-k="custom" value="' + esc(s.custom) + '" placeholder="0.00"></div></div>' : '') +
         (s.split ? '<div class="split"><div class="f"><label for="a' + s.id + '">From</label><input class="in" type="time" id="a' + s.id + '" data-k="at" value="' + s.at + '"></div><div class="f"><label for="q' + s.id + '">Use this rate</label><select class="sel" id="q' + s.id + '" data-k="pen2">' + optHtml(opts, s.pen2) + '</select></div>' +
           (s.pen2 === 'custom' ? '<div class="custom f"><label for="r' + s.id + '">Hourly rate from your award</label><div class="money"><input class="in" inputmode="decimal" id="r' + s.id + '" data-k="custom2" value="' + esc(s.custom2) + '" placeholder="0.00"></div></div>' : '') + '</div>' : '') +
+        bkHtml(s) +
         '<div class="shift-meta"><span class="mchips" id="m' + s.id + '"></span>' +
         (s.split ? '<button type="button" class="linkbtn" data-act="unsplit">Remove split</button>' : '<button type="button" class="linkbtn" data-act="split">Split shift into two rates</button>') +
         '<span class="amt fig" id="t' + s.id + '"></span></div></div>';
@@ -303,11 +308,158 @@
     if (ph) bits.push('<span class="chip ph">Victorian public holiday: ' + esc(ph) + '</span>');
     if (!c.opts.length && S.doc) bits.push('<span class="chip ph">No award rate in the data for this date and classification</span>');
     if (!s.manual && c.opts.length) bits.push('<span class="chip sg">Suggested from the day</span>');
+    var bsel = $('k' + s.id);
+    if (bsel) { var bn = brokenCount(s); if (s.bk == null) bsel.value = String(Math.min(bn, bsel.options.length - 1)); if (s.bk == null && bn > 0) bits.push('<span class="chip sg">' + esc(brkWord()) + ' shift: unpaid gap over 1 hour</span>'); }
     var day = pd(s.date).getDay(), en = mins(s.end), st = mins(s.start);
     var hasEve = c.opts.some(function (o) { return !isOT(o) && /evening|night|after \d|between|before \d|pm/i.test(o.label) && !/^ordinary/i.test(o.label); });
     if (hasEve && day > 0 && day < 6 && !s.split && (en > 18 * 60 || en < st || st < 7 * 60)) bits.push('<span>This award has evening or early rates. Split the shift to apply one from a set time.</span>');
     var t = $('t' + s.id); if (t) t.textContent = c.hours.toFixed(2) + ' h · ' + money(c.lines.reduce(function (a, l) { return a + l.amount; }, 0));
     el.innerHTML = bits.join('');
+  }
+
+  /* ---------- Allowances ----------
+     Amounts come from /data/allowances/*.json (FWC pay database, wage and expense allowances).
+     Some are worked out from the shifts (broken or split shifts), some switch on with a question
+     (laundry, uniform, own car, first aid). Every quantity and rate can be changed, including to 0. */
+  var BRK = /broken shift|broken periods? of work|split shift|in 2 periods of duty/i, BRK_NOT = /fares|hill|camping|parts of (a|the) week|maximum/i;
+  var RULES = [
+    { k: 'laundry', q: 'I wash my own work uniform', re: /laundry|laundering/i },
+    { k: 'uniform', q: 'My employer requires a uniform but doesn’t supply it', re: /^(uniform|special clothing)|uniform allowance|uniform—per|protective clothing allowance/i, not: /laundry|laundering/i },
+    { k: 'car', q: 'I used my own car for work', re: /vehicle|motor allowance|car allowance|kilomet/i, not: /motorcycle|motor ?bike/i, km: true },
+    { k: 'fa', q: 'I’m the appointed first aider', re: /first aid/i }
+  ];
+  var QLAB = { hour: 'Hours', shift: 'Times', week: 'Weeks', km: 'Kilometres', month: 'Months', year: 'Years', other: 'Quantity' };
+  function refDate() { var d = S.shifts.map(function (s) { return s.date; }).filter(Boolean).sort(); return d.length ? d[d.length - 1] : iso(new Date()); }
+  function effOn(it, date) { return (!it.f || date >= it.f) && (!it.t || date <= it.t); }
+  function empOk(it) {
+    var n = it.n, ft = /full[- ]?time|weekly employee/i.test(n), pt = /part[- ]?time/i.test(n), cas = /casual/i.test(n), oth = /other than (weekly and )?full[- ]?time/i.test(n);
+    if (oth) return S.emp !== 'ft';
+    if (!ft && !pt && !cas) return true;
+    return (S.emp === 'ft' && ft) || (S.emp === 'pt' && pt) || (S.emp === 'casual' && cas);
+  }
+  function brkItems(date) { return S.ald.filter(function (it) { return it.q === 'shift' && !it.cap && BRK.test(it.n) && !BRK_NOT.test(it.n) && effOn(it, date || refDate()) && empOk(it); }); }
+  function brkWord() { return brkItems().some(function (it) { return /split/i.test(it.n); }) ? 'Split' : 'Broken'; }
+  function brokenCount(s) { if (s.bk != null && s.bk !== '') return +s.bk; return (num(s.brk) || 0) > 60 ? 1 : 0; }
+  function bkHtml(s) {
+    var its = brkItems(s.date); if (!its.length) return '';
+    var two = its.some(function (it) { return /2 unpaid breaks|two unpaid breaks/i.test(it.n); }), n = Math.min(brokenCount(s), two ? 2 : 1), w = brkWord();
+    return '<div class="f bkf"><label for="k' + s.id + '">' + w + ' shift</label><select class="sel" id="k' + s.id + '" data-k="bk">' +
+      '<option value="0"' + (n === 0 ? ' selected' : '') + '>No</option><option value="1"' + (n === 1 ? ' selected' : '') + '>Yes' + (two ? ', 1 unpaid break' : '') + '</option>' +
+      (two ? '<option value="2"' + (n === 2 ? ' selected' : '') + '>Yes, 2 unpaid breaks</option>' : '') + '</select></div>';
+  }
+  // Which broken or split shift allowance a shift earns: by number of breaks, or by length of the gap.
+  function brkPick(s, its) {
+    var n = brokenCount(s); if (!n) return null;
+    var byN = its.filter(function (it) { return /unpaid break/i.test(it.n); });
+    if (byN.length) return byN.find(function (it) { return new RegExp('\\b' + n + ' unpaid break').test(it.n); }) || byN[0];
+    var gap = (num(s.brk) || 0) / 60, ranged = its.filter(function (it) { return /\d+ hours?/i.test(it.n); });
+    if (ranged.length) {
+      return ranged.find(function (it) {
+        var m = it.n.match(/(\d+) hours? and up to (\d+) hours?/i), x = it.n.match(/more than (\d+) hours?/i);
+        if (m) return gap >= +m[1] && gap <= +m[2]; if (x) return gap > +x[1]; return false;
+      }) || null;
+    }
+    return its[0];
+  }
+  function qtyBase() {
+    var worked = S.shifts.map(function (s) { return { s: s, c: calc(s) }; }).filter(function (x) { return x.c.hours > 0; }), wk = {};
+    worked.forEach(function (x) { var d = pd(x.s.date); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); wk[iso(d)] = 1; });
+    return { hours: r2(worked.reduce(function (a, x) { return a + x.c.hours; }, 0)), shifts: worked.length, weeks: Math.max(1, Object.keys(wk).length), worked: worked };
+  }
+  function defQty(it, B) { return it.q === 'hour' ? B.hours : it.q === 'shift' ? B.shifts : it.q === 'week' ? B.weeks : it.q === 'km' ? 0 : 1; }
+  function ruleCands(rule, date) {
+    return S.ald.filter(function (it) { return !it.cap && rule.re.test(it.n) && !(rule.not && rule.not.test(it.n)) && effOn(it, date) && empOk(it) && (rule.km ? it.q === 'km' : /^(hour|shift|week)$/.test(it.q)); });
+  }
+  function ruleItem(rule, date) { var c = ruleCands(rule, date); return c.find(function (it) { return it.id === S.al.pick[rule.k]; }) || c[0] || null; }
+  function allowSpecs() {
+    var out = [], date = refDate(), B = qtyBase();
+    if (!S.doc) return out;
+    var its = brkItems(date), cnt = {};
+    if (its.length) B.worked.forEach(function (x) { var it = brkPick(x.s, its); if (it) cnt[it.id] = (cnt[it.id] || 0) + 1; });
+    its.forEach(function (it) { if (cnt[it.id]) out.push({ key: 'a' + it.id, it: it, auto: true, q: cnt[it.id], why: brkWord() + ' shifts in step 3' }); });
+    RULES.forEach(function (r) {
+      if (!S.al.on[r.k]) return; var it = ruleItem(r, date); if (!it || out.some(function (o) { return o.it === it; })) return;
+      out.push({ key: 'r' + r.k, it: it, auto: true, q: r.km ? 0 : defQty(it, B), why: r.q, rule: r.k, cands: ruleCands(r, date) });
+    });
+    S.al.add.forEach(function (m) { var it = S.ald[m.id]; if (it) out.push({ key: 'm' + m.uid, it: it, auto: false, q: defQty(it, B), why: 'Added by you' }); });
+    return out.map(function (o) { o.B = B; return o; });
+  }
+  function allowLines() {
+    return allowSpecs().map(function (o) {
+      var ov = S.al.ov[o.key] || {}, q = ov.q != null && ov.q !== '' ? (num(ov.q) || 0) : o.q, rate = ov.r != null && ov.r !== '' ? (num(ov.r) || 0) : o.it.a;
+      var amt = r2(q * rate), capped = false;
+      if (o.it.wk && (ov.r == null || ov.r === '') && amt > o.it.wk * o.B.weeks) { amt = r2(o.it.wk * o.B.weeks); capped = true; }
+      return { key: o.key, it: o.it, auto: o.auto, why: o.why, rule: o.rule, cands: o.cands, q: q, rate: rate, amount: amt, capped: capped, edited: ov.r != null && ov.r !== '' && rate !== o.it.a, name: tidy(o.it.n) };
+    });
+  }
+  function qLab(it) {
+    if (it.q !== 'shift') return QLAB[it.q];
+    var u = (it.u || '').toLowerCase();
+    return /broken shift/.test(u) ? 'Broken shifts' : /shift/.test(u) ? 'Shifts' : /day|daily/.test(u) ? 'Days' : /night/.test(u) ? 'Nights' : /meal/.test(u) ? 'Meals' : /uniform/.test(u) ? 'Uniforms' : 'Times';
+  }
+  function qtyText(l) { var q = +(+l.q).toFixed(2); return l.it.q === 'km' ? q + ' km' : l.it.q === 'hour' ? q + ' h' : q + ' × ' + tidy(l.it.u || 'each').replace(/^per /i, ''); }
+  function unitText(it) { return money(it.a) + ' ' + (tidy(it.u) || 'each') + (it.wk ? ', up to ' + money(it.wk) + ' a week' : ''); }
+  function rowHtml(l) {
+    var it = l.it, tags = [l.auto ? 'Auto' : '', it.k === 'w' ? 'Wage allowance' : 'Expense allowance', it.ap ? 'All-purpose' : ''].filter(Boolean);
+    var ov = S.al.ov[l.key] || {};
+    return '<div class="al-row" data-key="' + l.key + '"><div class="al-name"><b>' + esc(l.name) + '</b><small>' + esc(unitText(it)) + (it.cl ? ' · Clause ' + esc(it.cl) : '') + '</small>' +
+      '<span class="al-tags">' + tags.map(function (t) { return '<i>' + t + '</i>'; }).join('') + '<em>' + esc(l.why) + '</em></span>' +
+      (l.cands && l.cands.length > 1 ? '<label class="al-var"><span>Which one applies to you</span><select class="sel" data-v="' + l.rule + '">' + l.cands.map(function (c) { return '<option value="' + c.id + '"' + (c === it ? ' selected' : '') + '>' + esc(tidy(c.n).slice(0, 120) + ' · ' + money(c.a)) + '</option>'; }).join('') + '</select></label>' : '') +
+      (it.c ? '<small class="al-cond">' + esc(tidy(it.c).slice(0, 220)) + (it.c.length > 220 ? '…' : '') + '</small>' : '') + '</div>' +
+      '<div class="f al-qf"><label for="aq' + l.key + '">' + qLab(it) + '</label><input class="in fig" inputmode="decimal" id="aq' + l.key + '" data-q value="' + esc(ov.q != null ? ov.q : (it.q === 'km' && !l.q ? '' : +(+l.q).toFixed(2))) + '"' + (it.q === 'km' ? ' placeholder="0"' : '') + '></div>' +
+      '<div class="f al-rf"><label for="ar' + l.key + '">Rate</label><div class="money"><input class="in fig" inputmode="decimal" id="ar' + l.key + '" data-r value="' + esc(ov.r != null ? ov.r : it.a.toFixed(2)) + '"></div></div>' +
+      '<div class="al-amt"><span class="fig" data-amt>' + money(l.amount) + '</span><small data-note>' + (l.capped ? 'Weekly maximum' : (ov.r != null && ov.r !== '' && num(ov.r) !== it.a ? 'Award: ' + money(it.a) : '')) + '</small></div>' +
+      (l.auto ? '<span></span>' : '<button type="button" class="x" data-del aria-label="Remove ' + esc(l.name) + '">×</button>') + '</div>';
+  }
+  function renderAllow() {
+    var box = $('alw'); if (!box) return;
+    if (!S.doc) { box.innerHTML = '<p class="hint">Choose your award first.</p>'; S.al.sig = ''; return; }
+    var date = refDate(), lines = allowLines();
+    var qs = RULES.filter(function (r) { return ruleItem(r, date); });
+    var brk = brkItems(date).length;
+    var avail = S.ald.filter(function (it) { return effOn(it, date); });
+    var opt = function (k) { return avail.filter(function (it) { return it.k === k; }).map(function (it) { return '<option value="' + it.id + '">' + esc(tidy(it.n).slice(0, 110) + ' · ' + money(it.a) + ' ' + (tidy(it.u) || 'each')) + '</option>'; }).join(''); };
+    box.innerHTML = (!avail.length ? '<p class="hint">The pay database lists no allowances for this award. If your award pays one, check the award and add it to your payslip total.</p>' :
+      (brk ? '<p class="hint al-lead">' + brkWord() + ' shift allowance is worked out from step 3. Mark a shift as a ' + brkWord().toLowerCase() + ' shift there, or enter an unpaid gap over 1 hour.</p>' : '') +
+      (qs.length ? '<div class="al-qs" role="group" aria-label="Allowance questions">' + qs.map(function (r) { return '<label class="al-q"><input type="checkbox" data-t="' + r.k + '"' + (S.al.on[r.k] ? ' checked' : '') + '><span>' + esc(r.q) + '</span></label>'; }).join('') + '</div>' : '') +
+      '<div class="al-list" id="alList">' + (lines.length ? lines.map(rowHtml).join('') : '<p class="hint">No allowances added. Answer the questions above or add one from your award below.</p>') + '</div>' +
+      '<div class="f"><label for="alAdd">Add another allowance from this award</label><select class="sel" id="alAdd"><option value="">Choose an allowance (' + avail.length + ' in this award)</option>' +
+      '<optgroup label="Paid for the work or role (wage allowances)">' + opt('w') + '</optgroup><optgroup label="Costs you cover (expense allowances)">' + opt('e') + '</optgroup></select></div>' +
+      '<p class="hint">Amounts are the award minimums. Change any number to match your situation, for example if you and your employer agreed something different. Set it to 0 to leave it out.</p>');
+    S.al.sig = sig(lines);
+  }
+  function sig(lines) { return refDate() + '|' + S.emp + '|' + lines.map(function (l) { return l.key + ':' + l.it.id; }).join(','); }
+  // Re-draw only when the list itself changes; otherwise update numbers in place so typing never loses focus.
+  function syncAllow() {
+    var box = $('alw'); if (!box) return;
+    var lines = allowLines();
+    if (!S.doc || sig(lines) !== S.al.sig || !$('alList')) { var f = document.activeElement && box.contains(document.activeElement) ? document.activeElement.id : null; renderAllow(); if (f && $(f)) $(f).focus(); return; }
+    lines.forEach(function (l) {
+      var row = box.querySelector('.al-row[data-key="' + l.key + '"]'); if (!row) return;
+      var ov = S.al.ov[l.key] || {}, qi = row.querySelector('[data-q]');
+      if (qi && (ov.q == null) && document.activeElement !== qi) qi.value = l.it.q === 'km' && !l.q ? '' : +(+l.q).toFixed(2);
+      row.querySelector('[data-amt]').textContent = money(l.amount);
+      row.querySelector('[data-note]').textContent = l.capped ? 'Weekly maximum' : (ov.r != null && ov.r !== '' && num(ov.r) !== l.it.a ? 'Award: ' + money(l.it.a) : '');
+    });
+  }
+  function initAllow() {
+    var box = $('alw'); if (!box) return;
+    box.addEventListener('change', function (e) {
+      var t = e.target;
+      if (t.dataset.v) { S.al.pick[t.dataset.v] = +t.value; delete (S.al.ov['r' + t.dataset.v] || {}).r; renderResult(); var v = box.querySelector('[data-v="' + t.dataset.v + '"]'); if (v) v.focus(); }
+      else if (t.dataset.t) { S.al.on[t.dataset.t] = t.checked; renderResult(); var c = box.querySelector('[data-t="' + t.dataset.t + '"]'); if (c) c.focus(); if (t.checked && t.dataset.t === 'car') { var row = Array.prototype.find.call(box.querySelectorAll('.al-row'), function (r) { return /vehicle|motor|car|kilomet/i.test(r.textContent); }); if (row) row.querySelector('[data-q]').focus(); } }
+      else if (t.id === 'alAdd' && t.value !== '') { S.al.add.push({ id: +t.value, uid: ++S.al.seq }); renderResult(); var last = box.querySelector('.al-row:last-child [data-q]'); if (last) last.focus(); }
+    });
+    box.addEventListener('input', function (e) {
+      var t = e.target, row = t.closest('.al-row'); if (!row) return;
+      var k = row.dataset.key, ov = S.al.ov[k] || (S.al.ov[k] = {});
+      if (t.hasAttribute('data-q')) ov.q = t.value; else if (t.hasAttribute('data-r')) ov.r = t.value; else return;
+      renderResult();
+    });
+    box.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-del]'); if (!b) return;
+      var k = b.closest('.al-row').dataset.key; S.al.add = S.al.add.filter(function (m) { return 'm' + m.uid !== k; }); delete S.al.ov[k]; renderResult();
+    });
   }
 
   /* ---------- Result ---------- */
@@ -316,9 +468,11 @@
     lines.sort(function (a, b) { return (a.date + a.from).localeCompare(b.date + b.from); });
     var total = r2(lines.reduce(function (a, l) { return a + l.amount; }, 0));
     var hours = lines.reduce(function (a, l) { return a + l.hours; }, 0);
-    var sup = r2(lines.reduce(function (a, l) { return a + (l.ot ? 0 : l.amount); }, 0) * SG);
+    var wages = total, al = allowLines(), alTot = r2(al.reduce(function (a, l) { return a + l.amount; }, 0));
+    total = r2(total + alTot);
+    var sup = r2((lines.reduce(function (a, l) { return a + (l.ot ? 0 : l.amount); }, 0) + al.reduce(function (a, l) { return a + (l.it.k === 'w' ? l.amount : 0); }, 0)) * SG);
     var paid = num($('paid').value);
-    return { lines: lines, total: total, hours: hours, sup: sup, paid: paid, diff: paid == null ? null : r2(total - paid), missing: lines.some(function (l) { return l.missing; }) };
+    return { lines: lines, al: al, wages: wages, alTot: alTot, total: total, hours: hours, sup: sup, paid: paid, diff: paid == null ? null : r2(total - paid), missing: lines.some(function (l) { return l.missing; }) };
   }
   function whoText() {
     if (!S.doc) return 'Choose your award to start.';
@@ -326,6 +480,7 @@
     return tidyName(S.doc.name) + ' · ' + ({ casual: 'Casual', pt: 'Part-time', ft: 'Full-time' })[S.emp] + (S.cat !== 'adult' ? ' · ' + CAT_LABEL[S.cat] : '') + (cls ? ' · ' + tidyName((cls.parent && S.cat !== 'adult' ? cls.parent + ', ' : '') + cls.name) : '');
   }
   function renderResult() {
+    syncAllow();
     $('who').textContent = whoText();
     var body = $('stmtBody');
     if (!S.doc || !S.shifts.length) { body.innerHTML = '<p class="stmt-empty">Your result appears here once you\'ve picked an award and added a shift.</p>'; return; }
@@ -339,14 +494,19 @@
     body.innerHTML = v +
       '<div class="tot"><div><span>Award minimum</span><b class="fig">' + money(R.total) + '</b></div><div><span>You were paid</span><b class="fig">' + (R.paid == null ? '–' : money(R.paid)) + '</b></div><div><span>Difference</span><b class="fig">' + (R.diff == null ? '–' : money(R.diff)) + '</b></div><div><span>Super on top at 12%</span><b class="fig">' + money(R.sup) + '</b></div></div>' +
       (R.missing ? '<p class="stmt-note" style="color:#8A3B16">One or more shifts use "Other rate" without an amount, so they count as $0.</p>' : '') +
-      '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Shift</th><th class="n">Hours</th><th>Rate used</th><th class="n">Penalty</th><th class="n">Per hour</th><th class="n">Amount</th></tr></thead><tbody>' + rows + '</tbody>' +
-      '<tfoot><tr><td>Total</td><td class="n fig">' + R.hours.toFixed(2) + '</td><td></td><td></td><td></td><td class="n fig">' + money(R.total) + '</td></tr></tfoot></table></div>' +
-      '<p class="stmt-note">Penalty is the percentage of the base rate shown in the award data. Super is an estimate: 12% super guarantee on the amounts above, excluding overtime, which is usually not ordinary time earnings. Super is paid to your fund on top of your wages.</p>';
+      '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Shift</th><th class="n">Hours</th><th>Rate used</th><th class="n">Penalty</th><th class="n">Per hour</th><th class="n">Amount</th></tr></thead><tbody>' + rows + 
+      (R.al.length ? '<tr class="sub"><td colspan="5">Wages for these shifts</td><td class="n fig">' + money(R.wages) + '</td></tr><tr class="grp"><td colspan="6">Allowances</td></tr>' + R.al.map(function (l) {
+        return '<tr><td class="al-td">' + esc(l.name) + '<small>' + esc(l.it.cl ? 'Clause ' + l.it.cl : (l.it.k === 'w' ? 'Wage allowance' : 'Expense allowance')) + '</small></td><td class="n fig">' + esc(qtyText(l)) + '</td><td>' + esc(l.it.k === 'w' ? 'Wage allowance' : 'Expense allowance') + '<small>' + esc(l.capped ? 'Capped at the weekly maximum' : (l.edited ? 'Rate changed by you' : 'Award rate')) + '</small></td><td></td><td class="n fig">' + money(l.rate) + '</td><td class="n fig">' + money(l.amount) + '</td></tr>';
+      }).join('') + '<tr class="sub"><td colspan="5">Allowances total</td><td class="n fig">' + money(R.alTot) + '</td></tr>' : '') +
+      '</tbody><tfoot><tr><td>Total</td><td class="n fig">' + R.hours.toFixed(2) + '</td><td></td><td></td><td></td><td class="n fig">' + money(R.total) + '</td></tr></tfoot></table></div>' +
+      '<p class="stmt-note">Penalty is the percentage of the base rate shown in the award data. Super is an estimate: 12% super guarantee on wages and wage allowances, excluding overtime and expense allowances (such as laundry or car), which are usually not ordinary time earnings. Super is paid to your fund on top of your wages.</p>' +
+      (R.al.some(function (l) { return l.it.ap; }) ? '<p class="stmt-note">An all-purpose allowance is also added to your base rate when penalty and overtime rates are worked out. This estimate adds it at the flat rate only, so the true amount can be slightly higher.</p>' : '');
   }
   function summaryText() {
     var R = result(), out = ['TaxSignal pay check', whoText(), ''];
     R.lines.forEach(function (l) { out.push(shortDate(l.date) + ' ' + l.from + '-' + l.to + ': ' + l.hours.toFixed(2) + ' h x ' + (l.rate != null ? money(l.rate) : '?') + ' (' + l.label + ') = ' + money(l.amount)); });
-    out.push('', 'Award minimum: ' + money(R.total));
+    if (R.al.length) { out.push('', 'Allowances:'); R.al.forEach(function (l) { out.push(l.name + ': ' + qtyText(l) + ' x ' + money(l.rate) + ' = ' + money(l.amount) + (l.capped ? ' (weekly maximum)' : '')); }); }
+    out.push('', 'Award minimum' + (R.al.length ? ' incl. allowances' : '') + ': ' + money(R.total));
     if (R.paid != null) { out.push('Paid: ' + money(R.paid)); out.push(R.diff > 0.004 ? 'You may be owed: ' + money(R.diff) : 'Paid at or above the minimum by ' + money(Math.abs(R.diff))); }
     out.push('Super on top at 12% (estimate): ' + money(R.sup));
     out.push('', $('srcLine').textContent, 'Estimate only. For disputes, check with the Fair Work Ombudsman: fairwork.gov.au', 'https://taxsignal.com.au/am-i-being-underpaid');
@@ -387,9 +547,20 @@
         t(l.rate != null ? money(l.rate) : '-', cols[3] + 30, y, { align: 'right' }); t(money(l.amount), cols[4] + 30, y, { align: 'right' });
         y += Math.max(24, lab.length * 11 + 8);
       });
+      if (R.al.length) {
+        if (y > 740) { doc.addPage(); y = 60; }
+        doc.setFont('helvetica', 'bold'); t('Allowances', cols[0], y); doc.setFont('helvetica', 'normal'); y += 16;
+        R.al.forEach(function (l) {
+          if (y > 760) { doc.addPage(); y = 60; }
+          var lab = doc.splitTextToSize(l.name, 300);
+          lab.forEach(function (ln, k) { t(ln, cols[0], y + k * 11); });
+          t(qtyText(l), cols[3] - 40, y, { align: 'right' }); t(money(l.rate), cols[3] + 30, y, { align: 'right' }); t(money(l.amount), cols[4] + 30, y, { align: 'right' });
+          y += Math.max(22, lab.length * 11 + 8);
+        });
+      }
       doc.line(M, y - 6, W - M, y - 6); doc.setFont('helvetica', 'bold'); t('Total', cols[0], y + 8); t(R.hours.toFixed(2), cols[1] + 30, y + 8, { align: 'right' }); t(money(R.total), cols[4] + 30, y + 8, { align: 'right' });
       y += 36; doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(90, 97, 89);
-      doc.splitTextToSize($('srcLine').textContent + ' Estimate only. It does not cover enterprise agreements, allowances or every award rule. For a dispute, check with the Fair Work Ombudsman at fairwork.gov.au. Super estimate excludes overtime. Generated ' + new Date().toLocaleDateString('en-AU') + ' at taxsignal.com.au/am-i-being-underpaid', W - 2 * M).forEach(function (ln) { if (y > 800) { doc.addPage(); y = 60; } t(ln, M, y); y += 12; });
+      doc.splitTextToSize($('srcLine').textContent + ' Estimate only. It does not cover enterprise agreements or every award rule, and includes only the allowances listed. For a dispute, check with the Fair Work Ombudsman at fairwork.gov.au. Super estimate excludes overtime. Generated ' + new Date().toLocaleDateString('en-AU') + ' at taxsignal.com.au/am-i-being-underpaid', W - 2 * M).forEach(function (ln) { if (y > 800) { doc.addPage(); y = 60; } t(ln, M, y); y += 12; });
       doc.save('TaxSignal-pay-check.pdf'); b.textContent = 'Download PDF summary';
     };
     if (window.jspdf) return go();
@@ -414,6 +585,7 @@
     $('addShift').addEventListener('click', function () { addShift(); var l = $('shifts').lastElementChild; if (l) l.querySelector('input').focus(); });
     $('addNext').addEventListener('click', addNext);
     $('paid').addEventListener('input', renderResult);
+    initAllow();
     var sh = $('shifts');
     // Only a new date or a new rate changes the card's options, so only those redraw the card.
     // Other edits update the totals in place, so focus never jumps while someone is typing.
