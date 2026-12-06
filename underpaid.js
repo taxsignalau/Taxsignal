@@ -151,9 +151,15 @@
     return out;
   }
   function isOT(o) { return o.ot || /overtime/i.test(o.label); }
+  // Groups written for the other employment type (a part-time table when you chose full-time) rank last.
+  function grank(o) {
+    var d = o.group.toLowerCase(), ft = /full[- ]?time/.test(d), pt = /part[- ]?time/.test(d);
+    var off = (S.emp === 'ft' && pt && !ft) || (S.emp === 'pt' && ft && !pt) ? 1000 : 0;
+    return off + o.g;
+  }
   function suggest(sh, opts) {
-    var c = opts.filter(function (o) { return !isOT(o); });
-    c.sort(function (a, b) { return (a.shift - b.shift) || (a.g - b.g); });
+    var c = opts.filter(function (o) { return !isOT(o) && levelOk(o); });
+    c.sort(function (a, b) { return (a.shift - b.shift) || (grank(a) - grank(b)); });
     if (!c.length) return null;
     var d = pd(sh.date), day = d.getDay(), ph = PH[sh.date], re;
     if (ph) re = /public holiday/i; else if (day === 0) re = /sunday/i; else if (day === 6) re = /saturday/i; else re = /^ordinary/i;
@@ -161,6 +167,142 @@
     return m.key;
   }
 
+
+  /* ---------- Automatic split by day and time ----------
+     Award rate labels name their days and times ("Monday to Friday – after midnight and before 6.00 am",
+     "Saturday – between 7.00 am and 6.00 pm"). Each label is read into a rule, the shift is cut at every
+     boundary, and each piece gets the most specific rule that covers it. Labels that depend on things the
+     checker can't know (overtime, rosters, "first 2 hours", shiftworker status) are never applied automatically. */
+  var TT = '(midnight|midday|12 noon|noon|\\d{1,2}(?:[.:]\\d{2})?\\s*(?:am|pm))';
+  var RULES_C = {};
+  function tmin(x, isEnd) {
+    x = x.toLowerCase().replace(/\s+/g, ' ').trim();
+    if (x === 'midnight') return isEnd ? 1440 : 0;
+    if (x === 'midday' || x === 'noon' || x === '12 noon') return 720;
+    var m = x.match(/^(\d{1,2})(?:[.:](\d{2}))?\s*(am|pm)$/); if (!m) return null;
+    var h = +m[1] % 12 + (m[3] === 'pm' ? 12 : 0), v = h * 60 + (+(m[2] || 0));
+    return isEnd && v === 0 ? 1440 : v;
+  }
+  function rng(a, b) { if (a == null || b == null) return null; return b > a ? [[a, b]] : [[a, 1440], [0, b]]; }
+  function parseWin(w) {
+    var m, out = [];
+    if (/any time|all day|all hours/.test(w)) return 'all';
+    if ((m = w.match(new RegExp('between ' + TT + ' and ' + TT)))) return rng(tmin(m[1]), tmin(m[2], 1));
+    if ((m = w.match(new RegExp('after ' + TT + ' and before ' + TT)))) return rng(tmin(m[1]), tmin(m[2], 1));
+    if ((m = w.match(new RegExp('before ' + TT + ' (?:and|or) after ' + TT)))) { var a = tmin(m[1], 1), b = tmin(m[2]); return a == null || b == null ? null : [[0, a], [b, 1440]]; }
+    if ((m = w.match(new RegExp('outside (?:of )?' + TT + ' ?(?:to|-) ?' + TT)))) { a = tmin(m[1], 1); b = tmin(m[2]); return a == null || b == null ? null : [[0, a], [b, 1440]]; }
+    var re = new RegExp(TT + ' ?(?:to|-) ?' + TT, 'g'), r;
+    while ((r = re.exec(w))) { var x = rng(tmin(r[1]), tmin(r[2], 1)); if (!x) return null; out = out.concat(x); }
+    if (out.length) return out;
+    if ((m = w.match(new RegExp('(?:after|from) ' + TT)))) return rng(tmin(m[1]), 1440);
+    if ((m = w.match(new RegExp('(?:before|until) ' + TT)))) { a = tmin(m[1], 1); return a == null ? null : [[0, a]]; }
+    return undefined; // no time words
+  }
+  function parseDays(w) {
+    var d = {}, n = 0, add = function (a, b) { for (var i = a; i <= b; i++) d[i % 7] = 1; n++; };
+    if (/monday to sunday|mon to sun|sunday to saturday|7 days/.test(w)) add(0, 6);
+    else if (/monday to saturday|mon to sat/.test(w)) add(1, 6);
+    else if (/monday to friday|mon to fri|weekday/.test(w)) add(1, 5);
+    if (/saturday/.test(w) && !/monday to saturday|mon to sat|sunday to saturday/.test(w)) add(6, 6);
+    if (/sunday/.test(w) && !/monday to sunday|mon to sun|sunday to saturday/.test(w)) add(7, 7);
+    return { d: d, n: n, any: Object.keys(d).length > 0 };
+  }
+  function levelSet(w) {
+    var m = w.match(/introductory to level (\d+)/); if (m) { var o = {}; for (var i = 0; i <= +m[1]; i++) o[i] = 1; return o; }
+    m = w.match(/levels? (\d+)(?: ?(?:and|to|-) ?(?:level )?(\d+))?/); if (!m) return null;
+    o = {}; var a = +m[1], b = m[2] ? +m[2] : a; if (/ and /.test(m[0])) { o[a] = 1; o[b] = 1; } else for (i = a; i <= b; i++) o[i] = 1; return o;
+  }
+  function clsLevel() {
+    if (!S.doc || S.cls == null || !hasPen()) return null; var c = S.doc.cls[+S.cls]; if (!c) return null;
+    var n = (c[0] + ' ' + c[1]).toLowerCase(), m = n.match(/level\s*(\d+)/);
+    return m ? +m[1] : (/introductory/.test(n) ? 0 : null);
+  }
+  function levelOk(o) { var L = levelSet(o.label.toLowerCase()), c = clsLevel(); return !L || c == null || !!L[c]; }
+  var REJECT = /first \d|first (two|three|four)|after (the )?(first )?\d+ ?(ordinary )?hours?|up to \d|\d+ hours? or|last \d|commenc|starting|junior|apprentice|water|removal|load ?out|\brdo\b|rostered|spread|loaded|%|employee|shiftworker|excess|overtime|\bspan\b|cleaning|annual leave|agreement|week's|12 hour|plus|broken|distant|successive|continuous|rotating|alternat/;
+  function parseRule(o) {
+    var w = o.label.toLowerCase().replace(/[–—−]/g, ' - ').replace(/\s+/g, ' ');
+    if (RULES_C[w] !== undefined) return RULES_C[w];
+    var r = null, m;
+    // Whole-shift loadings written with start or finish times (SCHADS, Aged Care, Children's Services).
+    if ((m = w.match(/^(early morning|afternoon|night) shift: (.+)$/))) {
+      var c = m[2], cond = null, t;
+      if ((t = c.match(new RegExp('starts at or after ' + TT + ' and before ' + TT)))) { var a = tmin(t[1]), b = tmin(t[2], 1); cond = function (S0) { var x = S0 % 1440; return b > a ? x >= a && x < b : x >= a || x < b % 1440; }; }
+      else if ((t = c.match(new RegExp('finishes after midnight or starts before ' + TT)))) { a = tmin(t[1]); cond = function (S0, E0) { return E0 > 1440 || S0 < a; }; }
+      else if ((t = c.match(new RegExp('finishes after ' + TT + ' and at or before ' + TT)))) { a = tmin(t[1]); b = tmin(t[2], 1); cond = function (S0, E0) { return E0 > a && E0 <= b; }; }
+      if (cond) { var D = parseDays(c); r = { whole: true, cond: cond, days: D.any ? D.d : null }; }
+      return (RULES_C[w] = r);
+    }
+    if (REJECT.test(w) || /shift|evening work$|night$|morning work$/.test(w) && !/\d/.test(w)) return (RULES_C[w] = null);
+    var win = parseWin(w), D = parseDays(w), ph = /public holiday/.test(w);
+    if (win === null) return (RULES_C[w] = null);
+    if (D.n > 1 && win !== undefined && win !== 'all') return (RULES_C[w] = null); // "Monday to Friday, Saturday before midday": too mixed
+    var base = /^(ordinary( hours| rates)?|day|day work|monday to friday|weekdays?)$/.test(w.trim());
+    if (!D.any && !ph && !base) {
+      if (win === undefined || win === 'all') return (RULES_C[w] = null);
+      for (var i = 0; i < 7; i++) D.d[i] = 1;
+    }
+    if (base && !D.any) for (i = 0; i < 7; i++) D.d[i] = 1;
+    r = { days: D.d, nd: Object.keys(D.d).length, ph: ph, win: win === undefined || win === 'all' ? null : win, base: base || (D.n === 1 && !!D.d[1] && !D.d[6] && !D.d[0] && (win === undefined || win === 'all') && !ph) };
+    return (RULES_C[w] = r);
+  }
+  // Rules come from every ordinary (non-shiftwork, non-overtime) table for this person, best-matching table first.
+  function autoRules(date) {
+    var all = options(date), opts = all.filter(function (o) { return !isOT(o) && levelOk(o) && !o.shift; });
+    if (!opts.length) return null;
+    var rules = [];
+    opts.slice().sort(function (a, b) { return grank(a) - grank(b); }).forEach(function (o) { var r = parseRule(o); if (r) rules.push({ r: r, o: o, k: grank(o) }); });
+    var txt = all.map(function (o) { return o.label.toLowerCase(); }).join(' | ');
+    return { rules: rules, opts: opts, sat: /saturday|weekend/.test(txt), sun: /sunday|weekend/.test(txt), ph: /public holiday/.test(txt) };
+  }
+  function autoOk(date) {
+    var A = autoRules(date); if (!A) return false;
+    return A.rules.some(function (x) { return !x.r.base; }) && A.rules.some(function (x) { return x.r.base || x.r.win; });
+  }
+  function inWin(win, t) { return win.some(function (w) { return t >= w[0] && t < w[1]; }); }
+  // Returns the option for this moment, null if no rule fits, or 'X' when the award has weekend or public
+  // holiday rates the checker can't place (they sit in overtime or roster rules), so it must not guess.
+  function pickRule(A, date, t, S0, E0, wd0) {
+    var wd = pd(date).getDay(), ph = PH[date];
+    var c = A.rules.filter(function (x) { return !x.r.whole && (!x.r.win || inWin(x.r.win, t)); });
+    if (ph) { var p = c.find(function (x) { return x.r.ph; }); if (p) return p.o; if (A.ph) return 'X'; }
+    var dm = c.filter(function (x) { return !x.r.base && x.r.days && x.r.days[wd]; }).sort(function (a, b) { return a.k - b.k || (a.r.win ? 0 : 1) - (b.r.win ? 0 : 1) || a.r.nd - b.r.nd; });
+    if (dm.length) return dm[0].o;
+    if ((wd === 6 && A.sat && !A.rules.some(function (x) { return !x.r.whole && !x.r.base && x.r.days[6]; })) || (wd === 0 && A.sun && !A.rules.some(function (x) { return !x.r.whole && !x.r.base && x.r.days[0]; }))) return 'X';
+    var base = c.find(function (x) { return x.r.base && x.r.days && x.r.days[wd]; });
+    if (base) {
+      var wh = A.rules.find(function (x) { return x.r.whole && (!x.r.days || x.r.days[wd0]) && x.r.cond(S0, E0); });
+      return wh ? wh.o : base.o;
+    }
+    return null;
+  }
+  function hhmm(m) { m = ((m % 1440) + 1440) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); }
+  function ampm(m) { m = ((m % 1440) + 1440) % 1440; var h = Math.floor(m / 60), mi = m % 60; return (h % 12 || 12) + ':' + String(mi).padStart(2, '0') + ' ' + (h < 12 ? 'am' : 'pm'); }
+  function addDays(date, n) { var d = pd(date); d.setDate(d.getDate() + n); return iso(d); }
+  // Cut a shift into pieces with one rate each. The unpaid break is assumed to sit in the middle of the shift.
+  function autoSegs(s) {
+    var st = mins(s.start), en = mins(s.end); if (st == null || en == null || !s.date) return null;
+    var dur = en > st ? en - st : en + 1440 - st, brk = Math.min(dur, Math.max(0, num(s.brk) || 0));
+    var S0 = st, E0 = st + dur, mid = S0 + dur / 2, b0 = Math.round(mid - brk / 2), b1 = b0 + brk;
+    var cuts = [S0, E0, b0, b1], days = Math.floor((E0 - 1) / 1440) + 1, A = {}, i;
+    for (i = 0; i <= days; i++) {
+      var dt = addDays(s.date, i); A[i] = autoRules(dt); cuts.push(i * 1440);
+      if (A[i]) A[i].rules.forEach(function (x) { (x.r.win || []).forEach(function (w) { cuts.push(i * 1440 + w[0], i * 1440 + w[1]); }); });
+    }
+    cuts = cuts.filter(function (c) { return c >= S0 && c <= E0; }).sort(function (a, b) { return a - b; }).filter(function (c, k, arr) { return k === 0 || c !== arr[k - 1]; });
+    var segs = [], wd0 = pd(s.date).getDay();
+    for (i = 0; i < cuts.length - 1; i++) {
+      var a = cuts[i], b = cuts[i + 1]; if (b <= a || (a >= b0 && b <= b1 && brk)) continue;
+      var off = Math.floor(a / 1440), date = addDays(s.date, off), Ad = A[off];
+      var o = Ad ? pickRule(Ad, date, (a + b) / 2 - off * 1440, S0, E0, wd0) : null;
+      if (!o || o === 'X') return null; // can't place this part safely: the person picks the rate
+      var key = o.key;
+      var last = segs[segs.length - 1];
+      // Same rate either side of the break: one line, break left out of the hours.
+      if (last && last.key === key && (last.b === a || (brk && last.b === b0 && a === b1))) { last.b = b; last.m += b - a; if (last.b !== a) last.brk = brk; }
+      else segs.push({ a: a, b: b, m: b - a, key: key, date: date, o: o });
+    }
+    return segs;
+  }
 
   /* ---------- Rate card: every minimum hourly rate for this person ---------- */
   var rcOpen = false;
@@ -245,8 +387,8 @@
     if (last) { var d = pd(last.date); d.setDate(d.getDate() + 1); s.date = iso(d); s.start = last.start; s.end = last.end; s.brk = last.brk; }
     S.shifts.push(s); renderShifts();
   }
-  function optHtml(opts, cur) {
-    var html = '', g = null;
+  function optHtml(opts, cur, auto) {
+    var html = auto ? '<option value="auto"' + (cur === 'auto' ? ' selected' : '') + '>Automatic: by day and time</option>' : '', g = null;
     opts.forEach(function (o) {
       if (o.group !== g) { if (g !== null) html += '</optgroup>'; g = o.group; html += '<optgroup label="' + esc(o.group) + '">'; }
       html += '<option value="' + o.key + '"' + (o.key === cur ? ' selected' : '') + '>' + esc(o.label) + ' · ' + money(o.val) + '/hr</option>';
@@ -266,8 +408,9 @@
     updateMeta(s); renderResult();
   }
   function cardHtml(s, i) {
-      var opts = options(s.date);
-      if (!s.manual || (s.pen !== 'custom' && !opts.some(function (o) { return o.key === s.pen; }))) s.pen = suggest(s, opts) || (opts[0] ? opts[0].key : 'custom');
+      var opts = options(s.date), ao = autoOk(s.date);
+      if (!s.manual || (s.pen === 'auto' && !ao) || (s.pen !== 'custom' && s.pen !== 'auto' && !opts.some(function (o) { return o.key === s.pen; }))) { s.pen = ao ? 'auto' : (suggest(s, opts) || (opts[0] ? opts[0].key : 'custom')); if (!ao) s.manual = false; }
+      if (s.pen === 'auto') s.split = false;
       if (s.split && (!s.pen2 || (s.pen2 !== 'custom' && !opts.some(function (o) { return o.key === s.pen2; })))) s.pen2 = s.pen;
       return '<div class="shift" data-id="' + s.id + '">' +
         '<div class="shift-top">' +
@@ -276,13 +419,14 @@
         '<div class="f"><label for="e' + s.id + '">Finish</label><input class="in" type="time" id="e' + s.id + '" data-k="end" value="' + s.end + '"></div>' +
         '<div class="f"><label for="b' + s.id + '">Unpaid break (min)</label><input class="in" inputmode="numeric" id="b' + s.id + '" data-k="brk" value="' + esc(s.brk) + '"></div>' +
         '<button type="button" class="x" data-act="del" aria-label="Remove shift ' + (i + 1) + '">×</button></div>' +
-        '<div class="f"><label for="p' + s.id + '">Rate for this shift</label><select class="sel" id="p' + s.id + '" data-k="pen">' + optHtml(opts, s.pen) + '</select></div>' +
+        '<div class="f"><label for="p' + s.id + '">Rate for this shift</label><select class="sel" id="p' + s.id + '" data-k="pen">' + optHtml(opts, s.pen, ao) + '</select></div>' +
+        (s.pen === 'auto' ? '<div class="autobd" id="ab' + s.id + '" aria-live="polite"></div>' : '') +
         (s.pen === 'custom' ? '<div class="custom f"><label for="c' + s.id + '">Hourly rate from your award</label><div class="money"><input class="in" inputmode="decimal" id="c' + s.id + '" data-k="custom" value="' + esc(s.custom) + '" placeholder="0.00"></div></div>' : '') +
         (s.split ? '<div class="split"><div class="f"><label for="a' + s.id + '">From</label><input class="in" type="time" id="a' + s.id + '" data-k="at" value="' + s.at + '"></div><div class="f"><label for="q' + s.id + '">Use this rate</label><select class="sel" id="q' + s.id + '" data-k="pen2">' + optHtml(opts, s.pen2) + '</select></div>' +
           (s.pen2 === 'custom' ? '<div class="custom f"><label for="r' + s.id + '">Hourly rate from your award</label><div class="money"><input class="in" inputmode="decimal" id="r' + s.id + '" data-k="custom2" value="' + esc(s.custom2) + '" placeholder="0.00"></div></div>' : '') + '</div>' : '') +
         bkHtml(s) +
         '<div class="shift-meta"><span class="mchips" id="m' + s.id + '"></span>' +
-        (s.split ? '<button type="button" class="linkbtn" data-act="unsplit">Remove split</button>' : '<button type="button" class="linkbtn" data-act="split">Split shift into two rates</button>') +
+        (s.pen === 'auto' ? '' : s.split ? '<button type="button" class="linkbtn" data-act="unsplit">Remove split</button>' : '<button type="button" class="linkbtn" data-act="split">Split shift into two rates</button>') +
         '<span class="amt fig" id="t' + s.id + '"></span></div></div>';
   }
   function calc(s) {
@@ -290,6 +434,19 @@
     if (st == null || en == null || !s.date) return { lines: [], hours: 0, opts: opts };
     var dur = en > st ? en - st : en + 1440 - st, brk = Math.max(0, num(s.brk) || 0), segs = [];
     var rel = s.split ? ((mins(s.at) - st + 1440) % 1440) : 0;
+    if (s.pen === 'auto') {
+      var A = autoSegs(s);
+      if (!A) {
+        var sk = suggest(s, opts), so = opts.find(function (x) { return x.key === sk; }), sm = Math.max(0, dur - brk), srate = so ? so.val : null;
+        var sl = [{ date: s.date, from: s.start, to: s.end, a: st, b: st + dur, hours: sm / 60, rate: srate, amount: srate != null ? r2(sm / 60 * srate) : 0, label: so ? so.label : 'No rate found', group: so ? so.group : '', pct: so ? so.pct : null, ot: false, missing: srate == null, auto: true }];
+        return { lines: sl, hours: sm / 60, opts: opts, auto: true, fail: true, brk: brk };
+      }
+      var lines = A.map(function (g) {
+        var o = g.o, rate = o ? o.val : null, h = g.m / 60;
+        return { date: g.date, from: hhmm(g.a), to: hhmm(g.b), a: g.a, b: g.b, hours: h, rate: rate, amount: rate != null ? r2(h * rate) : 0, label: o ? o.label : 'No rate found', group: o ? o.group : '', pct: o ? o.pct : null, ot: o ? isOT(o) : false, missing: rate == null, auto: true };
+      });
+      return { lines: lines, hours: lines.reduce(function (a, l) { return a + l.hours; }, 0), opts: opts, auto: true, brk: brk };
+    }
     if (s.split && rel > 0 && rel < dur) {
       var b1 = Math.min(brk, rel), b2 = Math.min(brk - b1, dur - rel);
       segs.push({ m: rel - b1, key: s.pen, custom: s.custom, from: s.start, to: s.at });
@@ -307,12 +464,22 @@
     var c = calc(s), ph = PH[s.date], bits = [];
     if (ph) bits.push('<span class="chip ph">Victorian public holiday: ' + esc(ph) + '</span>');
     if (!c.opts.length && S.doc) bits.push('<span class="chip ph">No award rate in the data for this date and classification</span>');
-    if (!s.manual && c.opts.length) bits.push('<span class="chip sg">Suggested from the day</span>');
+    if (c.auto && c.fail) bits.push('<span class="chip warn">Check this rate</span>');
+    else if (c.auto) bits.push('<span class="chip sg">' + (c.lines.length > 1 ? 'Split automatically by day and time' : 'Rate set automatically') + '</span>');
+    else if (!s.manual && c.opts.length) bits.push('<span class="chip sg">Suggested from the day</span>');
+    var ab = $('ab' + s.id);
+    if (ab) {
+      ab.innerHTML = c.lines.length ? '<ul>' + c.lines.map(function (l) {
+        return '<li><span class="t">' + ampm(l.a) + ' to ' + ampm(l.b) + (l.date !== s.date ? ' <em>' + esc(DAYS[pd(l.date).getDay()]) + '</em>' : '') + '</span><span class="r">' + esc(l.label) + (l.pct != null ? ' · ' + l.pct + '%' : '') + '</span><span class="h fig">' + l.hours.toFixed(2) + ' h × ' + (l.rate != null ? money(l.rate) : '?') + '</span></li>';
+      }).join('') + '</ul>' + '<p>' + (c.fail ? 'Your award pays some weekend, public holiday or late hours under overtime or roster rules, so this shift can\'t be split automatically. We\'ve used the closest rate for the day. If part of the shift is overtime or at a different rate, choose it from the list.' : c.lines.length > 1 ? 'Your award pays different rates across this shift, so each part is paid at its own rate.' : 'One rate covers the whole shift.') + (c.brk ? ' Your ' + c.brk + ' minute unpaid break is taken from the middle of the shift.' : '') + '</p>' : '';
+    }
     var bsel = $('k' + s.id);
     if (bsel) { var bn = brokenCount(s); if (s.bk == null) bsel.value = String(Math.min(bn, bsel.options.length - 1)); if (s.bk == null && bn > 0) bits.push('<span class="chip sg">' + esc(brkWord()) + ' shift: unpaid gap over 1 hour</span>'); }
     var day = pd(s.date).getDay(), en = mins(s.end), st = mins(s.start);
-    var hasEve = c.opts.some(function (o) { return !isOT(o) && /evening|night|after \d|between|before \d|pm/i.test(o.label) && !/^ordinary/i.test(o.label); });
-    if (hasEve && day > 0 && day < 6 && !s.split && (en > 18 * 60 || en < st || st < 7 * 60)) bits.push('<span>This award has evening or early rates. Split the shift to apply one from a set time.</span>');
+    var used = {}; c.lines.forEach(function (l) { used[l.label] = 1; });
+    var hasEve = c.opts.some(function (o) { return !isOT(o) && !used[o.label] && /evening|night|afternoon|early|after \d|between|before \d|pm/i.test(o.label) && !/^ordinary/i.test(o.label) && !(c.auto && parseRule(o)); });
+    var late = en > 18 * 60 || en < st || st < 7 * 60;
+    if (hasEve && day > 0 && day < 6 && !s.split && late) bits.push('<span>' + (c.auto ? 'Your award also has shift loadings for some workers, such as rostered shiftworkers. If one applies to you, choose it from the list.' : 'This award has evening or early rates. Split the shift to apply one from a set time.') + '</span>');
     var t = $('t' + s.id); if (t) t.textContent = c.hours.toFixed(2) + ' h · ' + money(c.lines.reduce(function (a, l) { return a + l.amount; }, 0));
     el.innerHTML = bits.join('');
   }
@@ -598,7 +765,7 @@
       var s = shiftOf(e.target), k = e.target.dataset.k; if (!s || !k) return;
       if (k === 'date' && !e.target.value) return;
       s[k] = e.target.value;
-      if (k === 'pen' || k === 'pen2') s.manual = true;
+      if (k === 'pen' || k === 'pen2') s.manual = !(k === 'pen' && e.target.value === 'auto');
       if (k === 'date' || k === 'pen' || k === 'pen2') {
         var focusId = e.target.id; renderOne(s);
         var el = document.getElementById(focusId); if (el && document.activeElement === document.body) el.focus();

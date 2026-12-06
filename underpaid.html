@@ -130,13 +130,21 @@
 .x:hover{color:var(--rust);border-color:var(--rust)}
 .shift-meta{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;font-size:13px;color:var(--ivory-3)}
 .chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;padding:4px 9px;border:1px solid currentColor}
-.chip.ph{color:#E9B497}.chip.sg{color:var(--sage)}
+.chip.ph,.chip.warn{color:#E9B497}.chip.sg{color:var(--sage)}
 .mchips{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
 .shift-meta .amt{margin-left:auto;font-size:20px;color:var(--ivory)}
 .split{display:grid;grid-template-columns:140px minmax(0,1fr);gap:12px;align-items:end;border-top:1px dashed var(--rule-2);padding-top:12px}
 .custom{display:grid;grid-template-columns:200px;gap:8px}
 .adds{display:flex;flex-wrap:wrap;gap:12px}
 .bkf{max-width:320px}
+.autobd{border-left:2px solid var(--brass);padding:2px 0 2px 14px;display:grid;gap:8px}
+.autobd ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.autobd li{display:grid;grid-template-columns:170px minmax(0,1fr) auto;gap:4px 14px;align-items:baseline;font-size:14px;line-height:1.45}
+.autobd .t{color:var(--ivory);font-weight:600;white-space:nowrap}
+.autobd .t em{font-style:normal;color:var(--brass-2);font-weight:600;font-size:12px;margin-left:4px}
+.autobd .r{color:var(--ivory-2);min-width:0}
+.autobd .h{color:var(--ivory);font-size:16px;white-space:nowrap}
+.autobd p{margin:0;font-size:13px;line-height:1.5;color:var(--ivory-3)}
 .al{display:flex;flex-direction:column;gap:18px}
 .al-qs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .al-q{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--rule-2);background:var(--ink-2);padding:14px 16px;cursor:pointer;font-size:15px;line-height:1.4;color:var(--ivory-2);min-height:48px;box-sizing:border-box}
@@ -232,6 +240,8 @@
   .split{grid-template-columns:minmax(0,1fr)}
   .custom{grid-template-columns:minmax(0,1fr)}
   .bkf{max-width:none}
+  .autobd li{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"t h" "r r"}
+  .autobd .t{grid-area:t}.autobd .h{grid-area:h}.autobd .r{grid-area:r;font-size:13px}
   .al-qs{grid-template-columns:minmax(0,1fr)}
   .al-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;grid-template-areas:"n n x" "q r a";padding:14px}
   .al-name{grid-area:n}.al-qf{grid-area:q}.al-rf{grid-area:r}.al-amt{grid-area:a;min-width:84px}.al-row>.x,.al-row>span:last-child{grid-area:x;align-self:start}
@@ -321,7 +331,7 @@
       </div>
 
       <div class="step">
-        <div class="step-h"><span class="step-n fig">Step 3</span><h2>Your shifts</h2><p>Add each shift from one week or fortnight. We suggest a rate from the day and time. Check it against your award, as time windows differ.</p></div>
+        <div class="step-h"><span class="step-n fig">Step 3</span><h2>Your shifts</h2><p>Add each shift from one week or fortnight. Each shift is split automatically by your award's day and time rates, such as evenings, early mornings and weekends.</p></div>
         <div class="step-b">
           <div class="shifts" id="shifts"></div>
           <div class="adds"><button type="button" class="btn" id="addShift">Add a shift <i>+</i></button><button type="button" class="btn ghost" id="addNext">Copy to next day</button></div>
