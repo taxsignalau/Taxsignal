@@ -71,6 +71,21 @@
       "source": "/invoice",
       "destination": "/invoice-maker",
       "permanent": true
+    },
+    {
+      "source": "/take-home.html",
+      "destination": "/take-home-pay-calculator",
+      "permanent": true
+    },
+    {
+      "source": "/cgt-2027.html",
+      "destination": "/cgt-2027-calculator",
+      "permanent": true
+    },
+    {
+      "source": "/trust-tax.html",
+      "destination": "/trust-tax-calculator",
+      "permanent": true
     }
   ],
   "rewrites": [
@@ -133,6 +148,18 @@
     {
       "source": "/capital-gains-tax-calculator",
       "destination": "/Calculators.dc.html"
+    },
+    {
+      "source": "/take-home-pay-calculator",
+      "destination": "/take-home.html"
+    },
+    {
+      "source": "/cgt-2027-calculator",
+      "destination": "/cgt-2027.html"
+    },
+    {
+      "source": "/trust-tax-calculator",
+      "destination": "/trust-tax.html"
     }
   ],
   "headers": [
